@@ -396,7 +396,7 @@ SYS_PROMPT = """You are a helpful nutrition and fitness assistant.
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 # Comma separated models tried in order when the primary one is overloaded
 GEMINI_FALLBACK_MODELS = [
-    m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-2.5-flash-lite").split(",") if m.strip()
+    m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()
 ]
 
 _OVERLOAD_CODES = {429, 500, 503, 504}
@@ -490,9 +490,11 @@ async def send_prompt(user_id: str, day: date, prompt: str, image_path="", chat_
             except errors.APIError as e:
                 logger.warning("Gemini %s failed: %s %s", model, e.code, e.status)
                 # Resending would repeat tools that already changed data, and a daily
-                # quota is not fixed by switching models in the same project
+                # quota is not fixed by switching models in the same project. A retired
+                # or unknown model (404) is skipped in favour of the next one.
                 last = i == len(models) - 1
-                if last or not _is_overload(e) or _is_daily_quota(e) or ctx.changes:
+                can_switch = (_is_overload(e) and not _is_daily_quota(e)) or e.code == 404
+                if last or not can_switch or ctx.changes:
                     raise AgentUnavailableError(_user_message(e, ctx.changes)) from e
         raise AssertionError("unreachable")
     finally:
