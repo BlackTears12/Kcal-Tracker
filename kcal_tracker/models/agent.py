@@ -393,10 +393,10 @@ SYS_PROMPT = """You are a helpful nutrition and fitness assistant.
 - When the user asks to set, update, or adjust their daily target macros (calories, protein, carbs, fat), call set_target_macros.
 - Be concise, accurate with macros, and helpful."""
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 # Comma separated models tried in order when the primary one is overloaded
 GEMINI_FALLBACK_MODELS = [
-    m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()
+    m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-flash-lite-latest,gemini-3.1-flash-lite").split(",") if m.strip()
 ]
 
 _OVERLOAD_CODES = {429, 500, 503, 504}
