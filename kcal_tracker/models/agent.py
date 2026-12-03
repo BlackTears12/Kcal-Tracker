@@ -1,7 +1,10 @@
+import logging
+import os
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from google import genai
+from google.genai import errors, types
 from pydantic import BaseModel, Field
 from PIL import Image
 from kcal_tracker.data.meal import *
@@ -15,6 +18,11 @@ from kcal_tracker.data.body import STANDARD_SITES
 class AgentContext:
     user_id: str
     day: date
+    # Names of tools that changed the user's data while answering this prompt
+    changes: list[str] = field(default_factory=list)
+
+
+logger = logging.getLogger(__name__)
 
 
 # The user and viewed day of the prompt being answered, read by the tools below
@@ -23,6 +31,10 @@ _context: ContextVar[AgentContext] = ContextVar("agent_context")
 
 def _nutrition() -> NutritionService:
     return NutritionService(_context.get().user_id)
+
+
+def _record_change(tool_name: str):
+    _context.get().changes.append(tool_name)
 
 
 class MealSchema(BaseModel):
@@ -82,18 +94,21 @@ async def get_meals(category: str = "all") -> list[MealSchema]:
 
 async def add_meals(meals: list[MealSchema]) -> str:
     """Log a list of meals eaten by the user on the day they are viewing"""
+    _record_change("add_meals")
     added = _nutrition().add_meals([m.to_app_meal() for m in meals], _context.get().day)
     return "Logged meals: " + ", ".join(f"{m.name} (id {m.id})" for m in added)
 
 
 async def update_meal(meal: MealSchema) -> str:
     """Update a logged meal with the same id"""
+    _record_change("update_meal")
     updated = _nutrition().update_meal(meal.to_app_meal())
     return f"Updated meal '{updated.name}'." if updated else f"Error: no logged meal with id {meal.id}."
 
 
 async def remove_meal(id: int) -> str:
     """Remove the meal from the log with the specified id"""
+    _record_change("remove_meal")
     return "Meal removed." if _nutrition().remove_meal(id) else f"Error: no logged meal with id {id}."
 
 
@@ -150,18 +165,21 @@ async def get_workouts() -> list[WorkoutSchema]:
 
 async def add_workouts(workouts: list[WorkoutSchema]) -> str:
     """Log a list of workouts done by the user on the day they are viewing. Burned calories are added to the day's calorie budget."""
+    _record_change("add_workouts")
     added = _nutrition().add_workouts([w.to_app_workout() for w in workouts], _context.get().day)
     return "Logged workouts: " + ", ".join(f"{w.name} (id {w.id})" for w in added)
 
 
 async def update_workout(workout: WorkoutSchema) -> str:
     """Update a logged workout with the same id. Send the full workout including all its exercises, they replace the old list."""
+    _record_change("update_workout")
     updated = _nutrition().update_workout(workout.to_app_workout())
     return f"Updated workout '{updated.name}'." if updated else f"Error: no logged workout with id {workout.id}."
 
 
 async def remove_workout(id: int) -> str:
     """Remove the workout from the log with the specified id"""
+    _record_change("remove_workout")
     return "Workout removed." if _nutrition().remove_workout(id) else f"Error: no logged workout with id {id}."
 
 
@@ -179,12 +197,14 @@ async def get_body_measurements() -> list[BodyMeasurementSchema]:
 
 async def log_body_measurements(measurements: list[BodyMeasurementSchema]) -> str:
     """Log body measurements (circumferences in cm) on the day the user is viewing, replacing that day's values for the same sites."""
+    _record_change("log_body_measurements")
     BodyService(_context.get().user_id).set_day(_context.get().day, {m.site: m.value_cm for m in measurements})
     return "Logged: " + ", ".join(f"{m.site} {m.value_cm:g} cm" for m in measurements)
 
 
 async def remove_body_measurement(site: str) -> str:
     """Remove the measurement of a body site logged on the day the user is viewing."""
+    _record_change("remove_body_measurement")
     removed = BodyService(_context.get().user_id).remove(site, _context.get().day)
     return "Measurement removed." if removed else f"Error: no {site} measurement logged on this day."
 
@@ -256,6 +276,7 @@ async def get_recipes() -> list[RecipeSchema]:
 
 async def add_recipe(recipe: RecipeSchema) -> str:
     """Create and save a new recipe with its ingredients, servings, and instructions. Recipe names must be unique."""
+    _record_change("add_recipe")
     try:
         RecipeService().add_recipe(recipe.to_app_recipe())
     except DuplicateRecipeError as e:
@@ -270,6 +291,7 @@ async def update_recipe(recipe: RecipeSchema, adjust_logged_meals: bool = True) 
         recipe: the full new version of the recipe
         adjust_logged_meals: also update the name and macros of meals already logged from this recipe
     """
+    _record_change("update_recipe")
     service = RecipeService()
     existing = service.get_recipe(recipe.name)
     if existing is None:
@@ -282,6 +304,7 @@ async def update_recipe(recipe: RecipeSchema, adjust_logged_meals: bool = True) 
 
 async def remove_recipe(name: str) -> str:
     """Remove a recipe from the saved recipes collection with the specified name."""
+    _record_change("remove_recipe")
     return "Recipe removed." if RecipeService().remove_recipe(name) else f"Error: no saved recipe named '{name}'."
 
 
@@ -292,6 +315,7 @@ async def log_recipe_as_meal(recipe_name: str, servings: float = 1.0) -> str:
         recipe_name: name of the saved recipe
         servings: number of servings eaten
     """
+    _record_change("log_recipe_as_meal")
     recipe = RecipeService().get_recipe(recipe_name)
     if recipe is None:
         return f"Error: no saved recipe named '{recipe_name}'."
@@ -324,6 +348,7 @@ async def set_target_macros(
     target: TargetMacrosSchema
 ) -> str:
     """Set or update the user's daily target nutritional macros. Any omitted/unspecified macro parameters will keep their current target values."""
+    _record_change("set_target_macros")
     service = _nutrition()
     current = service.get_targets()
     saved = service.set_targets(MacroProfile(
@@ -341,7 +366,18 @@ async def set_target_macros(
     )
 
 
-client = genai.Client()
+# Retry each HTTP request on transient errors (overload, rate limit). This happens per
+# request, so it is safe even in the middle of automatic function calling: tools that
+# already ran are not run again.
+_RETRY_OPTIONS = types.HttpRetryOptions(
+    attempts=4,
+    initial_delay=2.0,
+    max_delay=12.0,
+    http_status_codes=[429, 500, 503, 504],
+)
+client = genai.Client(
+    http_options=types.HttpOptions(retry_options=_RETRY_OPTIONS, timeout=30_000)
+)
 # Conversations by chat key, usually the user id
 _chats: dict[str, genai.chats.AsyncChat] = {}
 
@@ -357,12 +393,46 @@ SYS_PROMPT = """You are a helpful nutrition and fitness assistant.
 - When the user asks to set, update, or adjust their daily target macros (calories, protein, carbs, fat), call set_target_macros.
 - Be concise, accurate with macros, and helpful."""
 
-GEMINI_MODEL = "gemini-3.1-flash-lite"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+# Comma separated models tried in order when the primary one is overloaded
+GEMINI_FALLBACK_MODELS = [
+    m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-2.5-flash-lite").split(",") if m.strip()
+]
+
+_OVERLOAD_CODES = {429, 500, 503, 504}
 
 
-def _create_chat() -> genai.chats.AsyncChat:
+class AgentUnavailableError(Exception):
+    """The AI could not answer. The message is meant to be shown to the user."""
+
+
+def _is_overload(e: errors.APIError) -> bool:
+    return e.code in _OVERLOAD_CODES
+
+
+def _is_daily_quota(e: errors.APIError) -> bool:
+    return e.code == 429 and "PerDay" in str(e.details)
+
+
+def _user_message(e: errors.APIError, changes: list[str]) -> str:
+    if _is_daily_quota(e):
+        msg = "The daily AI quota is used up, please try again tomorrow."
+    elif e.code == 429:
+        msg = "The AI is getting too many requests right now. Please wait a minute and try again."
+    elif _is_overload(e):
+        msg = "The AI model is overloaded at the moment. Please try again in a few minutes."
+    else:
+        msg = f"The AI request failed ({e.code} {e.status or ''}).".replace(" )", ")")
+    if changes:
+        done = ", ".join(sorted(set(changes)))
+        msg += f" Note: some changes may already have been saved before the error ({done}), please check them before resending."
+    return msg
+
+
+def _create_chat(model: str = GEMINI_MODEL, history: list[types.Content] | None = None) -> genai.chats.AsyncChat:
     return client.aio.chats.create(
-        model=GEMINI_MODEL,
+        model=model,
+        history=history,
         config={
             "tools": [
                 get_meals,
@@ -406,9 +476,24 @@ async def send_prompt(user_id: str, day: date, prompt: str, image_path="", chat_
     if image_path:
         img = Image.open(image_path)
         content = [img, prompt]
-    token = _context.set(AgentContext(user_id=user_id, day=day))
+    ctx = AgentContext(user_id=user_id, day=day)
+    token = _context.set(ctx)
     try:
-        response = await chat.send_message(content)  # type: ignore
+        models = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
+        for i, model in enumerate(models):
+            if i > 0:
+                # Continue the same conversation on the next model
+                chat = _chats[chat_key] = _create_chat(model, chat.get_history(curated=True))
+            try:
+                response = await chat.send_message(content)  # type: ignore
+                return response.text or ""
+            except errors.APIError as e:
+                logger.warning("Gemini %s failed: %s %s", model, e.code, e.status)
+                # Resending would repeat tools that already changed data, and a daily
+                # quota is not fixed by switching models in the same project
+                last = i == len(models) - 1
+                if last or not _is_overload(e) or _is_daily_quota(e) or ctx.changes:
+                    raise AgentUnavailableError(_user_message(e, ctx.changes)) from e
+        raise AssertionError("unreachable")
     finally:
         _context.reset(token)
-    return response.text or ""

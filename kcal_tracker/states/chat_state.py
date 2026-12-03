@@ -150,17 +150,28 @@ class ChatState(rx.State):
             day = (await self.get_state(NutritionState)).date_context
 
         prompt_to_send = user_text if user_text else "Please analyze this food / meal picture, describe what you see, estimate its calories and macros, or log it."
+        declined = False
         try:
-            response = await asyncio.wait_for(agent.send_prompt(user_id, day, prompt_to_send, img_path, chat_key=chat_key), timeout=60.0)
+            # Leaves room for the client's retries and model fallback on overload
+            response = await asyncio.wait_for(agent.send_prompt(user_id, day, prompt_to_send, img_path, chat_key=chat_key), timeout=120.0)
+        except agent.AgentUnavailableError as e:
+            response = f"⚠️ {e}"
+            declined = True
         except asyncio.TimeoutError:
-            response = "Request timed out. No response received within 1 minute."
+            response = "⚠️ The AI did not answer within 2 minutes, it may be overloaded. Please try again later."
+            declined = True
         except Exception as e:
             print(f"Agent error: {e!r}")
-            response = f"An error occurred: {str(e)}"
+            response = "⚠️ Something went wrong while talking to the AI. Please try again."
 
         async with self:
             if response:
                 self.add_ai_message(response)
+            # Give the request back so the user can resend it with one click
+            if declined and not self.chat_input and not self.uploaded_image:
+                self.chat_input = user_text
+                self.uploaded_image = img_path
+                self.uploaded_image_filename = img_filename
             self.is_thinking = False
             # The agent may have changed meals, targets or recipes. Reload whichever log is
             # shown now, an admin may have switched logs while waiting
