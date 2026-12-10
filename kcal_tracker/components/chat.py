@@ -43,8 +43,8 @@ def render_chat_message(msg: ChatMessage) -> rx.Component:
                             rx.markdown(
                                 msg.content,
                                 style={
-                                    "font_size": "13px",
-                                    "line_height": "1.45",
+                                    "font_size": "14px",
+                                    "line_height": "1.5",
                                     "color": "var(--gray-12)",
                                     "& p": {"margin_bottom": "4px", "&:last-child": {"margin_bottom": "0px"}},
                                     "& ul": {"padding_left": "16px", "margin_bottom": "4px"},
@@ -66,7 +66,7 @@ def render_chat_message(msg: ChatMessage) -> rx.Component:
                         msg.time_str,
                         size="1",
                         color="var(--gray-9)",
-                        style={"font_size": "9px", "padding_left": "4px"},
+                        style={"font_size": "10px", "padding_left": "4px"},
                     ),
                     spacing="1",
                     align="start",
@@ -84,16 +84,21 @@ def render_chat_message(msg: ChatMessage) -> rx.Component:
                         rx.vstack(
                             rx.cond(
                                 msg.image_filename != "",
-                                rx.image(
-                                    src=rx.get_upload_url(msg.image_filename),
-                                    style={
-                                        "max_width": "200px",
-                                        "max_height": "160px",
-                                        "border_radius": "8px",
-                                        "object_fit": "cover",
-                                        "margin_bottom": "4px",
-                                        "border": "1px solid rgba(255, 255, 255, 0.2)",
-                                    },
+                                rx.link(
+                                    rx.image(
+                                        src=rx.get_upload_url(msg.image_filename),
+                                        style={
+                                            "max_width": "200px",
+                                            "max_height": "160px",
+                                            "border_radius": "8px",
+                                            "object_fit": "cover",
+                                            "margin_bottom": "4px",
+                                            "border": "1px solid rgba(255, 255, 255, 0.2)",
+                                        },
+                                    ),
+                                    href=rx.get_upload_url(msg.image_filename),
+                                    is_external=True,
+                                    title="Open full size",
                                 ),
                             ),
                             rx.cond(
@@ -103,7 +108,7 @@ def render_chat_message(msg: ChatMessage) -> rx.Component:
                                     size="2",
                                     color="white",
                                     weight="medium",
-                                    style={"white_space": "pre-wrap", "word_break": "break-word", "font_size": "13px"},
+                                    style={"white_space": "pre-wrap", "word_break": "break-word", "font_size": "14px", "line_height": "1.45"},
                                 ),
                             ),
                             spacing="1",
@@ -114,7 +119,7 @@ def render_chat_message(msg: ChatMessage) -> rx.Component:
                                 msg.time_str,
                                 size="1",
                                 color="rgba(255, 255, 255, 0.75)",
-                                style={"font_size": "9px"},
+                                style={"font_size": "10px"},
                             ),
                             rx.icon("check-check", size=11, color="rgba(255, 255, 255, 0.85)"),
                             spacing="1",
@@ -210,6 +215,68 @@ def render_thinking_indicator() -> rx.Component:
     )
 
 
+def clear_chat_button() -> rx.Component:
+    """Trash icon that asks before wiping the conversation."""
+    return rx.alert_dialog.root(
+        rx.alert_dialog.trigger(
+            rx.icon_button(
+                rx.icon("trash-2", size=16),
+                variant="ghost",
+                color_scheme="gray",
+                size="2",
+                title="Clear chat",
+                style={"cursor": "pointer", "border_radius": "50%"},
+            ),
+        ),
+        rx.alert_dialog.content(
+            rx.alert_dialog.title("Clear chat?"),
+            rx.alert_dialog.description(
+                "The conversation will be deleted and the AI forgets it. Your logged meals and workouts are kept.",
+                size="2",
+            ),
+            rx.flex(
+                rx.alert_dialog.cancel(rx.button("Cancel", variant="soft", color_scheme="gray")),
+                rx.alert_dialog.action(rx.button("Clear", color_scheme="red", on_click=ChatState.clear_chat)),
+                spacing="3",
+                justify="end",
+                margin_top="16px",
+            ),
+            max_width="340px",
+            style={"z_index": "1100"},
+        ),
+    )
+
+
+SUGGESTIONS = [
+    ("flame", "What's left today?", "How many calories and macros do I have left today?"),
+    ("chef-hat", "Dinner idea", "Suggest a dinner that fits my remaining calories and macros."),
+    ("utensils", "What should I eat next?", "Based on what I ate today, what should I eat next?"),
+]
+
+
+def suggestion_chips() -> rx.Component:
+    """Starter prompts shown on a fresh chat, one tap sends them."""
+    return rx.flex(
+        *[
+            rx.button(
+                rx.icon(icon, size=14),
+                label,
+                variant="surface",
+                color_scheme="purple",
+                radius="full",
+                size="2",
+                on_click=ChatState.send_quick_prompt(prompt),
+                style={"cursor": "pointer"},
+            )
+            for icon, label, prompt in SUGGESTIONS
+        ],
+        wrap="wrap",
+        gap="2",
+        padding_left="32px",
+        width="100%",
+    )
+
+
 def chat_app_bar() -> rx.Component:
     """Compact chat header bar with avatar, online status, clear button, and close button."""
     return rx.flex(
@@ -262,20 +329,12 @@ def chat_app_bar() -> rx.Component:
         ),
         # Right action icons: Clear chat + Close
         rx.hstack(
+            clear_chat_button(),
             rx.icon_button(
-                rx.icon("trash-2", size=14),
+                rx.icon("x", size=18),
                 variant="ghost",
                 color_scheme="gray",
-                size="1",
-                on_click=ChatState.clear_chat,
-                title="Clear Chat",
-                style={"cursor": "pointer", "border_radius": "50%"},
-            ),
-            rx.icon_button(
-                rx.icon("x", size=15),
-                variant="ghost",
-                color_scheme="gray",
-                size="1",
+                size="2",
                 on_click=UIState.close_chat,
                 title="Close",
                 style={"cursor": "pointer", "border_radius": "50%"},
@@ -295,17 +354,22 @@ def chat_app_bar() -> rx.Component:
 
 def chat_messages_stream() -> rx.Component:
     """Compact scrollable chat messages feed."""
-    return rx.box(
+    return rx.auto_scroll(
         rx.vstack(
             rx.foreach(ChatState.history, render_chat_message),
+            rx.cond(
+                ChatState.show_suggestions,
+                suggestion_chips(),
+            ),
             rx.cond(
                 ChatState.is_thinking,
                 render_thinking_indicator(),
             ),
-            spacing="2",
+            spacing="3",
             width="100%",
         ),
         flex="1",
+        min_height="0",
         overflow_y="auto",
         padding="10px 12px",
         background="var(--gray-1)",
@@ -340,7 +404,7 @@ def chat_composer() -> rx.Component:
                         style={"font_size": "11px"},
                     ),
                     rx.text(
-                        "Ready to send • Tap arrow or enter",
+                        "Ready to send, add a note if you like",
                         size="1",
                         color="var(--gray-9)",
                         style={"font_size": "10px"},
@@ -389,15 +453,15 @@ def chat_composer() -> rx.Component:
                             rx.spinner(size="1", color="var(--gray-11)"),
                             rx.icon(
                                 "camera",
-                                size=16,
+                                size=18,
                                 color=rx.cond(ChatState.has_attached_image, "var(--purple-9)", "var(--gray-11)"),
                             ),
                         ),
                         title="Upload picture (camera or gallery)",
                         style={
-                            "width": "34px",
-                            "height": "34px",
-                            "min_width": "34px",
+                            "width": "40px",
+                            "height": "40px",
+                            "min_width": "40px",
                             "border_radius": "50%",
                             "background": rx.cond(ChatState.has_attached_image, "var(--purple-3)", "var(--gray-3)"),
                             "border": rx.cond(ChatState.has_attached_image, "1px solid var(--purple-7)", "1px solid var(--gray-5)"),
@@ -422,30 +486,30 @@ def chat_composer() -> rx.Component:
                     background="transparent",
                     on_drop=ChatState.handle_upload,
                 ),
-                rx.input(
+                # Stays editable while the AI answers so the mobile keyboard doesn't close,
+                # handle_submit ignores sends until the answer is in
+                rx.text_area(
                     placeholder=rx.cond(
-                        ChatState.is_thinking,
-                        "AI is thinking...",
-                        rx.cond(
-                            ChatState.has_attached_image,
-                            "Add note or tap send...",
-                            "Message or snap food pic...",
-                        ),
+                        ChatState.has_attached_image,
+                        "Add a note or tap send",
+                        "Message or snap a food pic",
                     ),
                     value=ChatState.chat_input,
                     on_change=ChatState.set_chat_input,
-                    disabled=ChatState.is_thinking,
+                    enter_key_submit=True,
+                    enter_key_hint="send",
+                    auto_height=True,
+                    rows="1",
+                    radius="large",
                     size="2",
+                    width="100%",
                     style={
-                        "border_radius": "18px",
-                        "background": "var(--gray-3)",
-                        "border": "1px solid var(--gray-5)",
-                        "padding_left": "12px",
-                        "padding_right": "12px",
-                        "width": "100%",
-                        "height": "36px",
-                        "font_size": "13px",
-                        "color": "var(--gray-12)",
+                        "min_height": "40px",
+                        "max_height": "140px",
+                        "font_size": "16px",
+                        "line_height": "1.35",
+                        "resize": "none",
+                        "& textarea": {"padding": "9px 12px", "font_size": "16px"},
                     },
                 ),
                 rx.button(
@@ -455,19 +519,24 @@ def chat_composer() -> rx.Component:
                         rx.icon("arrow-up", size=15, color="white"),
                     ),
                     type="submit",
-                    disabled=ChatState.is_thinking | ChatState.is_uploading,
+                    disabled=~ChatState.can_send,
+                    title="Send",
                     style={
-                        "width": "34px",
-                        "height": "34px",
-                        "min_width": "34px",
+                        "width": "40px",
+                        "height": "40px",
+                        "min_width": "40px",
                         "border_radius": "50%",
-                        "background": "linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%)",
+                        "background": rx.cond(
+                            ChatState.can_send,
+                            "linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%)",
+                            "var(--gray-5)",
+                        ),
                         "display": "flex",
                         "align_items": "center",
                         "justify_content": "center",
                         "cursor": "pointer",
                         "border": "none",
-                        "box_shadow": "0 2px 6px rgba(255, 107, 107, 0.3)",
+                        "box_shadow": rx.cond(ChatState.can_send, "0 2px 6px rgba(255, 107, 107, 0.3)", "none"),
                         "transition": "all 0.15s ease",
                         "&:active": {
                             "transform": "scale(0.92)",
@@ -475,13 +544,14 @@ def chat_composer() -> rx.Component:
                     },
                 ),
                 spacing="2",
-                align="center",
+                align="end",
                 width="100%",
             ),
             on_submit=ChatState.handle_submit,
             width="100%",
         ),
         padding="8px 10px",
+        padding_bottom="max(8px, env(safe-area-inset-bottom))",
         background="var(--gray-2)",
         border_top="1px solid var(--gray-4)",
         width="100%",
@@ -511,16 +581,15 @@ def chat_dialog() -> rx.Component:
             chat_composer(),
             style={
                 "position": "fixed",
-                "bottom": rx.breakpoints(initial="12px", sm="20px"),
-                "right": rx.breakpoints(initial="12px", sm="20px"),
+                "bottom": rx.breakpoints(initial="0", sm="20px"),
+                "right": rx.breakpoints(initial="0", sm="20px"),
                 "z_index": "1000",
-                "width": rx.breakpoints(initial="calc(100vw - 24px)", sm="360px", md="380px"),
-                "max_width": "400px",
-                "height": rx.breakpoints(initial="480px", sm="480px"),
-                "max_height": "calc(100dvh - 24px)",
+                "width": rx.breakpoints(initial="100vw", sm="380px", md="400px"),
+                "height": rx.breakpoints(initial="100dvh", sm="560px"),
+                "max_height": rx.breakpoints(initial="100dvh", sm="calc(100dvh - 40px)"),
                 "background": "var(--gray-2)",
-                "border": "1px solid var(--gray-5)",
-                "border_radius": "18px",
+                "border": rx.breakpoints(initial="none", sm="1px solid var(--gray-5)"),
+                "border_radius": rx.breakpoints(initial="0", sm="18px"),
                 "box_shadow": "0 12px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.25)",
                 "display": "flex",
                 "flex_direction": "column",

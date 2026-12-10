@@ -60,6 +60,16 @@ class ChatState(rx.State):
     def has_attached_image(self) -> bool:
         return bool(self.uploaded_image_filename)
 
+    @rx.var
+    def can_send(self) -> bool:
+        has_content = bool(self.chat_input.strip()) or bool(self.uploaded_image_filename)
+        return has_content and not self.is_thinking and not self.is_uploading
+
+    @rx.var
+    def show_suggestions(self) -> bool:
+        """Starter prompts while only the welcome message is shown."""
+        return len(self.history) <= 1 and not self.is_thinking
+
     # Event handlers
     def set_chat_input(self, val: str):
         self.chat_input = val
@@ -133,6 +143,9 @@ class ChatState(rx.State):
     async def handle_submit(self):
         async with self:
             user_id = await acting_user_id(self)
+            # The input stays editable while the AI answers, so Enter must not send a second request
+            if self.is_thinking or self.is_uploading:
+                return
             if user_id is None or (not self.chat_input.strip() and not self.uploaded_image):
                 return
             chat_key = await self._chat_key()
@@ -192,7 +205,7 @@ class ChatState(rx.State):
         chat_key = await self._chat_key()
         if chat_key is not None:
             agent.reset_chat(chat_key)
-        self.history = []
+        self.history = get_default_messages()
         self.chat_input = ""
         self.uploaded_image = ""
         self.uploaded_image_filename = ""
