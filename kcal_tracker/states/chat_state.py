@@ -39,9 +39,12 @@ def get_default_messages() -> list[ChatMessage]:
     ]
 
 
+# DOM id and form field name of the chat message box
+CHAT_INPUT_ID = "kcal-chat-input"
+
+
 class ChatState(rx.State):
     history: list[ChatMessage] = get_default_messages()
-    chat_input: str = ""
     uploaded_image: str = ""
     uploaded_image_filename: str = ""
     is_uploading: bool = False
@@ -62,8 +65,7 @@ class ChatState(rx.State):
 
     @rx.var
     def can_send(self) -> bool:
-        has_content = bool(self.chat_input.strip()) or bool(self.uploaded_image_filename)
-        return has_content and not self.is_thinking and not self.is_uploading
+        return not self.is_thinking and not self.is_uploading
 
     @rx.var
     def show_suggestions(self) -> bool:
@@ -71,9 +73,6 @@ class ChatState(rx.State):
         return len(self.history) <= 1 and not self.is_thinking
 
     # Event handlers
-    def set_chat_input(self, val: str):
-        self.chat_input = val
-
     def set_thinking(self, val: bool):
         self.is_thinking = val
 
@@ -140,20 +139,28 @@ class ChatState(rx.State):
 
     # Background task so the session isn't locked while waiting for the AI
     @rx.event(background=True)
-    async def handle_submit(self):
+    async def handle_submit(self, form_data: dict):
+        # The input is uncontrolled, the text only reaches the backend on send. Binding it to
+        # state made every keystroke round-trip to the server and flicker on mobile
+        user_text = str(form_data.get(CHAT_INPUT_ID, "")).strip()
+        # The input stays editable while the AI answers. Enter then must not send a second
+        # request, and the text the form cleared on submit is put back
+        async with self:
+            busy = self.is_thinking or self.is_uploading
+        if busy:
+            if user_text:
+                yield rx.set_value(CHAT_INPUT_ID, user_text)
+            return
         async with self:
             user_id = await acting_user_id(self)
-            # The input stays editable while the AI answers, so Enter must not send a second request
             if self.is_thinking or self.is_uploading:
                 return
-            if user_id is None or (not self.chat_input.strip() and not self.uploaded_image):
+            if user_id is None or (not user_text and not self.uploaded_image):
                 return
             chat_key = await self._chat_key()
-            user_text = self.chat_input.strip()
             img_path = self.uploaded_image
             img_filename = self.uploaded_image_filename
 
-            self.chat_input = ""
             self.uploaded_image = ""
             self.uploaded_image_filename = ""
 
@@ -181,8 +188,8 @@ class ChatState(rx.State):
             if response:
                 self.add_ai_message(response)
             # Give the request back so the user can resend it with one click
-            if declined and not self.chat_input and not self.uploaded_image:
-                self.chat_input = user_text
+            restore_text = declined and not self.uploaded_image
+            if restore_text:
                 self.uploaded_image = img_path
                 self.uploaded_image_filename = img_filename
             self.is_thinking = False
@@ -196,17 +203,17 @@ class ChatState(rx.State):
                 body_state._reload(shown_user_id)
             recipes_state = await self.get_state(RecipesState)
             recipes_state._reload()
+        if restore_text and user_text:
+            yield rx.set_value(CHAT_INPUT_ID, user_text)
 
     def send_quick_prompt(self, prompt_text: str):
-        self.chat_input = prompt_text
-        return ChatState.handle_submit
+        return ChatState.handle_submit({CHAT_INPUT_ID: prompt_text})
 
     async def clear_chat(self):
         chat_key = await self._chat_key()
         if chat_key is not None:
             agent.reset_chat(chat_key)
         self.history = get_default_messages()
-        self.chat_input = ""
         self.uploaded_image = ""
         self.uploaded_image_filename = ""
         self.is_thinking = False

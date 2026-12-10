@@ -1,0 +1,90 @@
+/* App-like touch behaviour: no grey flash on tap, no double-tap zoom delay */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a,
+label,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+/* Chat panel, opened and closed by assets/chat.js toggling html.kcal-chat-open */
+.kcal-chat {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--gray-2);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.2s ease,
+    visibility 0s linear 0.26s;
+  will-change: transform;
+}
+html.kcal-chat-open .kcal-chat {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.2s ease;
+}
+
+.kcal-chat-messages {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kcal-chat-fab {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+html.kcal-chat-open .kcal-chat-fab {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+
+/* Phones: full screen sheet sliding up, sized to the part of the screen above the keyboard */
+@media (max-width: 639px) {
+  .kcal-chat {
+    left: 0;
+    right: 0;
+    top: var(--kcal-vv-top, 0px);
+    height: var(--kcal-vvh, 100dvh);
+    transform: translateY(100%);
+  }
+  /* The page behind must not scroll or bounce while the chat is open */
+  html.kcal-chat-open,
+  html.kcal-chat-open body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
+/* Larger screens: docked window in the corner */
+@media (min-width: 640px) {
+  .kcal-chat {
+    right: 20px;
+    bottom: 20px;
+    width: 400px;
+    height: min(600px, calc(100dvh - 40px));
+    border: 1px solid var(--gray-5);
+    border-radius: 18px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.25);
+    transform: translateY(16px) scale(0.98);
+    transform-origin: bottom right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kcal-chat,
+  html.kcal-chat-open .kcal-chat {
+    transition: none;
+  }
+}

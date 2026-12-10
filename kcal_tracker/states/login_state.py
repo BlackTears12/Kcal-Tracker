@@ -9,6 +9,9 @@ from kcal_tracker.data.profile import Profile
 class Login(GoogleAuthState):
     """Google sign-in is only used once, to start a long-lived session kept in the browser."""
     valid_login: bool = False
+    # False until the saved session was checked, the page shows a splash instead of
+    # flashing the login screen on every app open
+    auth_checked: bool = False
     # Session token, the database only has its hash
     session_token: str = rx.LocalStorage(name="kcal_session")
     display_name: str = ""
@@ -60,9 +63,11 @@ class Login(GoogleAuthState):
             # Signed in with Google before sessions existed, or the session just expired
             if self.token_is_valid:
                 return Login.start_session
+            self.auth_checked = True
             return
         profile = services.find_profile(user_id)
         self.valid_login = True
+        self.auth_checked = True
         self._user_id = user_id
         self.display_name = profile.name if profile and profile.name else user_id
         self.is_admin = services.is_admin(user_id)
@@ -92,6 +97,7 @@ class Login(GoogleAuthState):
     async def start_session(self):
         """Exchanges a verified Google token of an allowed user for a session token."""
         if not self.token_is_valid:
+            self.auth_checked = True
             return
         profile = services.find_profile(str(self.user_mail))
         # The Google token is short lived and not needed once the session exists
@@ -99,6 +105,7 @@ class Login(GoogleAuthState):
         self.refresh_token = ""
         if profile is None:
             self._clear_login()
+            self.auth_checked = True
             return rx.window_alert("This mail is not authorized, if you believe this is a mistake, please contact me :)")
         self.session_token = services.SessionService().create(profile.email, self.router.headers.user_agent)
         return Login.on_login

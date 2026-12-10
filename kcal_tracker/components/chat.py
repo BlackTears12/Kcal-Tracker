@@ -2,8 +2,12 @@ import reflex as rx
 from kcal_tracker.states import (
     ChatMessage,
     ChatState,
-    UIState,
 )
+from kcal_tracker.states.chat_state import CHAT_INPUT_ID
+
+# Opening and closing run in the browser (assets/chat.js): a server round trip made it lag
+OPEN_CHAT = rx.call_script("window.kcalChat && window.kcalChat.open()")
+CLOSE_CHAT = rx.call_script("window.kcalChat && window.kcalChat.close()")
 
 
 def render_chat_message(msg: ChatMessage) -> rx.Component:
@@ -335,7 +339,7 @@ def chat_app_bar() -> rx.Component:
                 variant="ghost",
                 color_scheme="gray",
                 size="2",
-                on_click=UIState.close_chat,
+                on_click=CLOSE_CHAT,
                 title="Close",
                 style={"cursor": "pointer", "border_radius": "50%"},
             ),
@@ -346,6 +350,7 @@ def chat_app_bar() -> rx.Component:
         align="center",
         width="100%",
         padding="8px 12px",
+        padding_top="max(8px, env(safe-area-inset-top))",
         background="var(--gray-3)",
         border_bottom="1px solid var(--gray-4)",
         flex_shrink="0",
@@ -371,6 +376,7 @@ def chat_messages_stream() -> rx.Component:
         flex="1",
         min_height="0",
         overflow_y="auto",
+        class_name="kcal-chat-messages",
         padding="10px 12px",
         background="var(--gray-1)",
         width="100%",
@@ -470,9 +476,7 @@ def chat_composer() -> rx.Component:
                             "justify_content": "center",
                             "cursor": "pointer",
                             "transition": "all 0.15s ease",
-                            "&:hover": {
-                                "background": "var(--gray-4)",
-                            },
+                            "@media (hover: hover)": {"&:hover": {"background": "var(--gray-4)"}},
                             "&:active": {
                                 "transform": "scale(0.92)",
                             },
@@ -494,8 +498,8 @@ def chat_composer() -> rx.Component:
                         "Add a note or tap send",
                         "Message or snap a food pic",
                     ),
-                    value=ChatState.chat_input,
-                    on_change=ChatState.set_chat_input,
+                    id=CHAT_INPUT_ID,
+                    name=CHAT_INPUT_ID,
                     enter_key_submit=True,
                     enter_key_hint="send",
                     auto_height=True,
@@ -548,6 +552,8 @@ def chat_composer() -> rx.Component:
                 width="100%",
             ),
             on_submit=ChatState.handle_submit,
+            reset_on_submit=True,
+            id="kcal-chat-form",
             width="100%",
         ),
         padding="8px 10px",
@@ -572,38 +578,25 @@ def chat_body() -> rx.Component:
 
 
 def chat_dialog() -> rx.Component:
-    """Compact docked chat window anchored cleanly in the bottom-right corner."""
-    return rx.cond(
-        UIState.is_chat_open,
-        rx.box(
-            chat_app_bar(),
-            chat_messages_stream(),
-            chat_composer(),
-            style={
-                "position": "fixed",
-                "bottom": rx.breakpoints(initial="0", sm="20px"),
-                "right": rx.breakpoints(initial="0", sm="20px"),
-                "z_index": "1000",
-                "width": rx.breakpoints(initial="100vw", sm="380px", md="400px"),
-                "height": rx.breakpoints(initial="100dvh", sm="560px"),
-                "max_height": rx.breakpoints(initial="100dvh", sm="calc(100dvh - 40px)"),
-                "background": "var(--gray-2)",
-                "border": rx.breakpoints(initial="none", sm="1px solid var(--gray-5)"),
-                "border_radius": rx.breakpoints(initial="0", sm="18px"),
-                "box_shadow": "0 12px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.25)",
-                "display": "flex",
-                "flex_direction": "column",
-                "overflow": "hidden",
-            },
-        ),
+    """The chat panel: a full screen sheet on phones, a docked window on desktop.
+
+    It stays mounted and assets/chat.css slides it in and out, so opening is instant and the
+    conversation keeps its scroll position.
+    """
+    return rx.box(
+        chat_app_bar(),
+        chat_messages_stream(),
+        chat_composer(),
+        id="kcal-chat",
+        class_name="kcal-chat",
+        role="dialog",
+        aria_label="Kcal AI chat",
     )
 
 
 def chat_fab() -> rx.Component:
     """Floating Action Button in the lower-right corner to open AI Agent Chat."""
-    return rx.cond(
-        ~UIState.is_chat_open,
-        rx.box(
+    return rx.box(
             rx.button(
                 rx.hstack(
                     rx.icon("bot", size=22, color="white"),
@@ -614,7 +607,7 @@ def chat_fab() -> rx.Component:
                     align="center",
                     spacing="1",
                 ),
-                on_click=UIState.open_chat,
+                on_click=OPEN_CHAT,
                 style={
                     "width": "50px",
                     "height": "50px",
@@ -627,23 +620,25 @@ def chat_fab() -> rx.Component:
                     "justify_content": "center",
                     "transition": "all 0.2s ease",
                     "border": "none",
-                    "&:hover": {
-                        "transform": "scale(1.06)",
-                        "box_shadow": "0 6px 24px rgba(139, 92, 246, 0.6)",
+                    "@media (hover: hover)": {
+                        "&:hover": {
+                            "transform": "scale(1.06)",
+                            "box_shadow": "0 6px 24px rgba(139, 92, 246, 0.6)",
+                        },
                     },
                     "&:active": {
                         "transform": "scale(0.95)",
                     },
                 },
             ),
+            class_name="kcal-chat-fab",
             style={
                 "position": "fixed",
-                "bottom": rx.breakpoints(initial="16px", sm="20px"),
+                "bottom": "max(16px, calc(env(safe-area-inset-bottom) + 8px))",
                 "right": rx.breakpoints(initial="16px", sm="20px"),
                 "z_index": "999",
             },
-        ),
-    )
+        )
 
 
 def chat_section() -> rx.Component:

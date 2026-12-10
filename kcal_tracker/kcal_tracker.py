@@ -57,13 +57,35 @@ def login_content() -> rx.Component:
     )
 
 
+def splash() -> rx.Component:
+    """Shown while the saved session is checked, so the login page doesn't flash on app open."""
+    return rx.center(
+        rx.box(
+            rx.icon("flame", color="white", size=32),
+            style={
+                "background": "linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%)",
+                "padding": "12px",
+                "border_radius": "16px",
+                "box_shadow": "0 4px 16px rgba(255, 107, 107, 0.4)",
+                "display": "flex",
+                "animation": "pulse 1.4s ease-in-out infinite",
+            },
+        ),
+        height="100dvh",
+    )
+
+
 def index() -> rx.Component:
     return google_oauth_provider(
         rx.box(
             rx.cond(
-                Login.is_valid_login,
-                content.main_content(),
-                login_content(),
+                Login.auth_checked,
+                rx.cond(
+                    Login.is_valid_login,
+                    content.main_content(),
+                    login_content(),
+                ),
+                splash(),
             ),
             min_height="100vh",
             background="var(--gray-1)",
@@ -71,7 +93,10 @@ def index() -> rx.Component:
     )
 
 
-app = rx.App()
+app = rx.App(
+    stylesheets=["/chat.css"],
+    head_components=[rx.script(src="/chat.js")],
+)
 app.add_page(
     index,
     title="Kcal AI Tracker - Calorie & Macro Tracker",
