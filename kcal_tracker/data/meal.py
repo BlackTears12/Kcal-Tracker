@@ -17,6 +17,14 @@ class MacroProfile:
             self.carbs*factor,
             self.fat*factor)
 
+    def rounded(self):
+        """Whole calories and one decimal grams, scaling leaves values like 373.3333333333."""
+        return MacroProfile(
+            round(self.calories),
+            round(self.protein, 1),
+            round(self.carbs, 1),
+            round(self.fat, 1))
+
 
 class MealCategory(str, Enum):
     Breakfast = "Breakfast"
@@ -39,6 +47,9 @@ class Meal:
     def __post_init__(self):
         if isinstance(self.macros, dict):
             self.macros = MacroProfile(**self.macros)
+        # A meal's totals are shown and stored rounded, this also cleans up meals saved
+        # before rounding existed when they are read
+        self.macros = self.macros.rounded()
         if isinstance(self.category, str):
             try:
                 self.category = MealCategory(self.category)

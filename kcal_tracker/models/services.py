@@ -542,7 +542,7 @@ class RecipeService:
                     meal.name = updated.name
                     # Meals switched to a weight/volume unit can't be mapped to servings, keep their macros
                     if meal.unit == "serving":
-                        scaled = per_serving.scale(meal.amount)
+                        scaled = per_serving.scale(meal.amount).rounded()
                         meal.calories, meal.protein, meal.carbs, meal.fat = scaled.calories, scaled.protein, scaled.carbs, scaled.fat
                     s.add(meal)
             s.commit()
