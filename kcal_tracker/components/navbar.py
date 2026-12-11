@@ -129,6 +129,8 @@ def navbar() -> rx.Component:
             "top": "0",
             "z_index": "50",
             "width": "100%",
+            # Installed app on iPhone draws under the status bar
+            "padding_top": "env(safe-area-inset-top)",
         },
     )
 

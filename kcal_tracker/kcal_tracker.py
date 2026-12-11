@@ -95,7 +95,22 @@ def index() -> rx.Component:
 
 app = rx.App(
     stylesheets=["/chat.css"],
-    head_components=[rx.script(src="/chat.js")],
+    head_components=[
+        rx.script(src="/chat.js"),
+        # Replaces Reflex's default viewport tag. viewport-fit=cover draws under the notch and
+        # home bar, which makes env(safe-area-inset-*) work
+        rx.el.meta(name="viewport", content="width=device-width, initial-scale=1, viewport-fit=cover"),
+        # Installable app (PWA): Add to Home Screen on iPhone, Install app on Android
+        rx.el.link(rel="manifest", href="/manifest.webmanifest"),
+        rx.el.link(rel="icon", href="/icon.svg", type="image/svg+xml"),
+        rx.el.link(rel="apple-touch-icon", href="/apple-touch-icon.png"),
+        rx.el.meta(name="apple-mobile-web-app-capable", content="yes"),
+        rx.el.meta(name="mobile-web-app-capable", content="yes"),
+        rx.el.meta(name="apple-mobile-web-app-title", content="Kcal"),
+        # Content runs under the status bar, the navbar pads itself with the safe area inset
+        rx.el.meta(name="apple-mobile-web-app-status-bar-style", content="black-translucent"),
+        rx.el.meta(name="theme-color", content="#121214"),
+    ],
 )
 app.add_page(
     index,
